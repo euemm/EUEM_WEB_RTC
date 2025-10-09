@@ -6,8 +6,8 @@ Create a `.env` file in the root directory with the following content:
 # API Base URL (for authentication and signaling) - MUST use HTTPS
 NEXT_PUBLIC_API_BASE_URL=https://localhost:3001
 
-# WebRTC Signaling Server Configuration - MUST use HTTPS for WSS connection
-NEXT_PUBLIC_SIGNALING_SERVER_URL=https://localhost:3001
+# WebRTC Signaling Server Configuration (WebSocket URL)
+NEXT_PUBLIC_SIGNALING_SERVER_URL=ws://localhost:8000
 
 # WebRTC Configuration
 NEXT_PUBLIC_STUN_SERVER_URL=stun:stun.l.google.com:19302
@@ -31,12 +31,12 @@ The base URL for the API server that handles authentication and signaling.
 - Update this to your deployed API server URL in production
 
 ### NEXT_PUBLIC_SIGNALING_SERVER_URL
-The URL of your WebRTC signaling server. This server handles the exchange of connection information between peers.
-- **MUST use HTTPS protocol** (WebSocket will use WSS over HTTPS)
-- Default: `https://localhost:3001`
-- Must support secure WebSocket (WSS) connections with JWT authentication
-- The client will automatically convert HTTP to HTTPS and WS to WSS with a warning
-- Update this to your deployed signaling server URL in production
+The WebSocket URL of your WebRTC signaling server. This server handles the exchange of connection information between peers.
+- Default: `ws://localhost:8000`
+- WebSocket connections are made directly to `{SIGNALING_SERVER_URL}/ws/{roomId}`
+- Must be a WebSocket URL (ws:// or wss://)
+- Must support native WebSocket connections (not Socket.IO) with JWT authentication
+- Update this to your deployed signaling server URL in production (use wss:// for secure connections)
 
 ### NEXT_PUBLIC_STUN_SERVER_URL
 STUN (Session Traversal Utilities for NAT) server URL for NAT traversal.
@@ -70,7 +70,7 @@ Run this command to create your `.env` file:
 ```bash
 cat > .env << 'EOF'
 NEXT_PUBLIC_API_BASE_URL=https://localhost:3001
-NEXT_PUBLIC_SIGNALING_SERVER_URL=https://localhost:3001
+NEXT_PUBLIC_SIGNALING_SERVER_URL=ws://localhost:8000
 NEXT_PUBLIC_STUN_SERVER_URL=stun:stun.l.google.com:19302
 NEXT_PUBLIC_TURN_SERVER_URL=
 NEXT_PUBLIC_TURN_USERNAME=
@@ -82,12 +82,11 @@ EOF
 
 ## Important Notes
 
-1. **HTTPS/WSS Required**: All URLs MUST use HTTPS protocol. WebSocket connections will automatically use WSS (secure WebSocket) when connecting to HTTPS URLs
-2. All environment variables prefixed with `NEXT_PUBLIC_` are exposed to the browser
-3. Never put sensitive credentials in `NEXT_PUBLIC_` variables
-4. Restart the development server after changing environment variables
-5. The `.env` file is git-ignored for security
-6. For local development with self-signed certificates, you may need to configure your browser to accept them
+1. All environment variables prefixed with `NEXT_PUBLIC_` are exposed to the browser
+2. Never put sensitive credentials in `NEXT_PUBLIC_` variables
+3. Restart the development server after changing environment variables
+4. The `.env` file is git-ignored for security
+5. WebSocket connections are made to `{SIGNALING_SERVER_URL}/ws/{roomId}` where `{roomId}` is the room identifier
 
 ## SSL/TLS Setup for Local Development
 

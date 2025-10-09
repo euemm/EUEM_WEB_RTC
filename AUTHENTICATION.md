@@ -103,13 +103,11 @@ Token storage: `localStorage` (key: `euem_jwt_token`)
 - `user-left` - User left the room
 - `signal` - Receive WebRTC signaling data
 
-## Security Requirements
+## WebSocket Endpoint
 
-**IMPORTANT**: All communication must use secure protocols:
-- **HTTPS** for API endpoints (not HTTP)
-- **WSS** (WebSocket Secure) for signaling (not WS)
-
-The client enforces these requirements and will automatically convert insecure protocols with a warning.
+WebSocket connections are made to:
+- **Endpoint**: `ws://localhost:8000/ws/{roomId}`
+- JWT authentication is required via the auth payload
 
 ## API Endpoints
 
@@ -117,7 +115,7 @@ The client enforces these requirements and will automatically convert insecure p
 
 Authenticate user and receive JWT token.
 
-**URL**: `https://{API_BASE_URL}/auth/login` (HTTPS required)
+**URL**: `{API_BASE_URL}/auth/login`
 
 **Request:**
 ```json
@@ -147,24 +145,17 @@ Authenticate user and receive JWT token.
 
 ## Security Considerations
 
-1. **Protocol Security**:
-   - **HTTPS is mandatory** for all API requests
-   - **WSS (WebSocket Secure) is mandatory** for all WebSocket connections
-   - Client enforces secure protocols and converts insecure ones automatically
-   - Production environments must use valid SSL certificates from a Certificate Authority
-   - Development can use self-signed certificates (browser warnings expected)
-
-2. **Token Storage**: JWT tokens are stored in localStorage. For enhanced security in production:
+1. **Token Storage**: JWT tokens are stored in localStorage. For enhanced security in production:
    - Consider using httpOnly cookies
    - Implement token refresh mechanism
    - Set appropriate token expiration times
 
-3. **Token Validation**: The server must validate JWT tokens on:
+2. **Token Validation**: The server must validate JWT tokens on:
    - WebSocket connection
    - Each signaling message
    - API requests
 
-4. **Error Handling**: 
+3. **Error Handling**: 
    - Client automatically logs out on auth failures
    - Users are redirected to login screen
    - Connection errors are displayed to users

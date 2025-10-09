@@ -19,14 +19,13 @@ A modern WebRTC video conferencing client built with Next.js, TypeScript, and Ta
 - **Language:** TypeScript
 - **Styling:** Tailwind CSS
 - **WebRTC:** Simple-Peer
-- **Signaling:** Socket.IO Client
+- **Signaling:** Native WebSocket API
 
 ## Prerequisites
 
 - Node.js 18.x or higher
 - npm or yarn package manager
-- A running signaling server with HTTPS/SSL enabled (for WebRTC signaling)
-- SSL certificates for HTTPS (self-signed for development, CA-signed for production)
+- A running signaling server (for WebRTC signaling)
 
 ## Environment Variables
 
@@ -36,8 +35,8 @@ Create a `.env` file in the root directory with the following variables:
 # API Base URL (for authentication and signaling) - MUST use HTTPS
 NEXT_PUBLIC_API_BASE_URL=https://localhost:3001
 
-# WebRTC Signaling Server Configuration - MUST use HTTPS for WSS connection
-NEXT_PUBLIC_SIGNALING_SERVER_URL=https://localhost:3001
+# WebRTC Signaling Server Configuration (WebSocket URL)
+NEXT_PUBLIC_SIGNALING_SERVER_URL=ws://localhost:8000
 
 # WebRTC Configuration
 NEXT_PUBLIC_STUN_SERVER_URL=stun:stun.l.google.com:19302
@@ -146,18 +145,16 @@ For detailed authentication documentation, see `AUTHENTICATION.md`.
 - **Challenge-response** authentication on WebSocket
 
 ### WebRTC Layer
-- **Socket.IO** for signaling (exchanging connection information)
+- **Native WebSocket** for signaling (exchanging connection information)
 - **Simple-Peer** for WebRTC peer connections
 - **STUN servers** for NAT traversal
 - **TURN servers** (optional) for relay when direct connection fails
 
 ### Security
-- **HTTPS/WSS Only**: All connections use secure protocols (HTTPS for API, WSS for WebSocket)
 - **JWT Authentication**: All WebSocket connections require JWT authentication
 - **Token Validation**: Tokens are validated on connection and for each signaling message
-- **Automatic Protocol Enforcement**: Client automatically converts HTTP to HTTPS and WS to WSS
 - Users must authenticate before accessing video rooms
-- Self-signed certificates accepted in development, production requires valid CA certificates
+- WebSocket connections are made to `/ws/{roomId}` endpoint with JWT in auth payload
 
 ## Browser Support
 

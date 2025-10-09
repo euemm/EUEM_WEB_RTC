@@ -4,14 +4,12 @@ This document outlines the required server-side implementation for the EUEM WebR
 
 ## Security Requirements
 
-**CRITICAL**: The server MUST support secure protocols:
+The server should implement:
 
-- **HTTPS** (not HTTP) for all API endpoints
-- **WSS** (WebSocket Secure, not WS) for all WebSocket connections
-- Valid SSL/TLS certificates (self-signed for development, CA-signed for production)
-- Proper CORS configuration for secure origins
-
-The client is configured to ONLY use HTTPS and WSS protocols.
+- **HTTPS** for API endpoints (recommended for production)
+- **WebSocket** connections at `/ws/{roomId}` endpoint
+- JWT authentication for WebSocket connections
+- Proper CORS configuration
 
 ## API Endpoints
 
@@ -45,148 +43,186 @@ Authenticate user and issue JWT token.
 }
 ```
 
-## WebSocket Events
+## WebSocket Endpoint
 
-The signaling server must implement Socket.IO with the following events:
+The signaling server must implement native WebSocket at the following endpoint:
 
-### Server-to-Client Events
+**Endpoint:** `ws://localhost:8000/ws/{roomId}`
 
-#### auth:challenge
-Sent immediately after client connects to request JWT authentication.
+Where `{roomId}` is the room identifier that clients will connect to.
 
-**Payload:** None
+**Important:** The client uses native WebSocket API (not Socket.IO). The server must handle WebSocket connections directly and exchange JSON messages.
 
-**Example:**
-```javascript
-socket.emit('auth:challenge');
-```
+## WebSocket Message Format
+
+All messages are sent as JSON strings with a `type` field to identify the message type.
+
+### Message Types
+
+### Server-to-Client Messages
 
 #### auth:success
 Sent after successful JWT validation.
 
-**Payload:** None
+**Message:**
+```json
+{
+  "type": "auth:success"
+}
+```
 
 **Example:**
 ```javascript
-socket.emit('auth:success');
+ws.send(JSON.stringify({ type: 'auth:success' }));
 ```
 
 #### auth:failed
 Sent when JWT validation fails.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  message: "string" // Error message
+  "type": "auth:failed",
+  "message": "Invalid token"
 }
 ```
 
 **Example:**
 ```javascript
-socket.emit('auth:failed', { message: 'Invalid token' });
+ws.send(JSON.stringify({ 
+  type: 'auth:failed', 
+  message: 'Invalid token' 
+}));
 ```
 
 #### users-in-room
 Sent to a user after they join a room, contains list of existing users.
 
-**Payload:**
-```javascript
-[
-  {
-    socketId: "string",
-    userName: "string"
-  }
-]
+**Message:**
+```json
+{
+  "type": "users-in-room",
+  "users": [
+    {
+      "socketId": "client-123",
+      "userName": "John"
+    },
+    {
+      "socketId": "client-456",
+      "userName": "Jane"
+    }
+  ]
+}
 ```
 
 **Example:**
 ```javascript
-socket.emit('users-in-room', [
-  { socketId: 'abc123', userName: 'John' },
-  { socketId: 'def456', userName: 'Jane' }
-]);
+ws.send(JSON.stringify({
+  type: 'users-in-room',
+  users: [
+    { socketId: 'client-123', userName: 'John' },
+    { socketId: 'client-456', userName: 'Jane' }
+  ]
+}));
 ```
 
 #### user-joined
 Broadcast to all users in a room when a new user joins.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  socketId: "string",
-  userName: "string"
+  "type": "user-joined",
+  "socketId": "client-123",
+  "userName": "John"
 }
 ```
 
 **Example:**
 ```javascript
-socket.to(roomId).emit('user-joined', {
-  socketId: socket.id,
+// Broadcast to all other users in the room
+ws.send(JSON.stringify({
+  type: 'user-joined',
+  socketId: 'client-123',
   userName: 'John'
-});
+}));
 ```
 
 #### user-left
 Broadcast to all users in a room when a user leaves.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  socketId: "string"
+  "type": "user-left",
+  "socketId": "client-123"
 }
 ```
 
 **Example:**
 ```javascript
-socket.to(roomId).emit('user-left', {
-  socketId: socket.id
-});
+ws.send(JSON.stringify({
+  type: 'user-left',
+  socketId: 'client-123'
+}));
 ```
 
 #### signal
 Forward WebRTC signaling data between peers.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  signal: Object,  // WebRTC signal data (offer/answer/ICE candidate)
-  from: "string",  // Sender socket ID
-  userName: "string"  // Sender username
+  "type": "signal",
+  "signal": {},
+  "from": "client-123",
+  "userName": "John"
 }
 ```
 
 **Example:**
 ```javascript
-io.to(targetSocketId).emit('signal', {
+ws.send(JSON.stringify({
+  type: 'signal',
   signal: signalData,
-  from: socket.id,
+  from: 'client-123',
   userName: 'John'
-});
+}));
 ```
 
-### Client-to-Server Events
+### Client-to-Server Messages
 
-#### auth:token
-Client sends JWT token for authentication.
+#### auth
+Client sends JWT token for authentication immediately after connection.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  token: "string"  // JWT token
+  "type": "auth",
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "clientId": "client-123"
 }
 ```
 
 **Handler:**
 ```javascript
-socket.on('auth:token', async ({ token }) => {
-  try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    socket.userId = decoded.id;
-    socket.authenticated = true;
-    socket.emit('auth:success');
-  } catch (error) {
-    socket.emit('auth:failed', { message: 'Invalid token' });
-    socket.disconnect();
+ws.on('message', (data) => {
+  const message = JSON.parse(data);
+  
+  if (message.type === 'auth') {
+    try {
+      const decoded = jwt.verify(message.token, JWT_SECRET);
+      ws.userId = decoded.id;
+      ws.clientId = message.clientId;
+      ws.authenticated = true;
+      ws.send(JSON.stringify({ type: 'auth:success' }));
+    } catch (error) {
+      ws.send(JSON.stringify({ 
+        type: 'auth:failed', 
+        message: 'Invalid token' 
+      }));
+      ws.close();
+    }
   }
 });
 ```
@@ -194,79 +230,96 @@ socket.on('auth:token', async ({ token }) => {
 #### join-room
 Client requests to join a video room. Must be authenticated first.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  roomId: "string",
-  userName: "string"
+  "type": "join-room",
+  "roomId": "room123",
+  "userName": "John",
+  "clientId": "client-123"
 }
 ```
 
 **Handler:**
 ```javascript
-socket.on('join-room', ({ roomId, userName }) => {
-  if (!socket.authenticated) {
-    socket.emit('auth:failed', { message: 'Not authenticated' });
+if (message.type === 'join-room') {
+  if (!ws.authenticated) {
+    ws.send(JSON.stringify({ 
+      type: 'auth:failed', 
+      message: 'Not authenticated' 
+    }));
     return;
   }
+  
+  const { roomId, userName, clientId } = message;
   
   // Get existing users in room
   const usersInRoom = getUsersInRoom(roomId);
   
-  // Join the room
-  socket.join(roomId);
-  socket.roomId = roomId;
-  socket.userName = userName;
+  // Add user to room
+  ws.roomId = roomId;
+  ws.userName = userName;
+  ws.clientId = clientId;
   
   // Send existing users to the new user
-  socket.emit('users-in-room', usersInRoom);
+  ws.send(JSON.stringify({
+    type: 'users-in-room',
+    users: usersInRoom
+  }));
   
   // Notify others in the room
-  socket.to(roomId).emit('user-joined', {
-    socketId: socket.id,
+  broadcastToRoom(roomId, {
+    type: 'user-joined',
+    socketId: clientId,
     userName: userName
-  });
-});
+  }, ws);
+}
 ```
 
 #### signal
 Client sends WebRTC signaling data to another peer.
 
-**Payload:**
-```javascript
+**Message:**
+```json
 {
-  signal: Object,  // WebRTC signal data
-  to: "string",    // Target socket ID
-  from: "string",  // Sender socket ID (optional, can use socket.id)
-  userName: "string"  // Sender username
+  "type": "signal",
+  "signal": {},
+  "to": "client-456",
+  "from": "client-123",
+  "userName": "John"
 }
 ```
 
 **Handler:**
 ```javascript
-socket.on('signal', ({ signal, to, userName }) => {
-  if (!socket.authenticated) {
+if (message.type === 'signal') {
+  if (!ws.authenticated) {
     return;
   }
   
-  io.to(to).emit('signal', {
+  const { signal, to, userName } = message;
+  
+  // Forward signal to the target peer
+  sendToClient(to, {
+    type: 'signal',
     signal: signal,
-    from: socket.id,
+    from: ws.clientId,
     userName: userName
   });
-});
+}
 ```
 
-#### disconnect
+#### disconnect (close)
 Handle user disconnection.
 
 **Handler:**
 ```javascript
-socket.on('disconnect', () => {
-  if (socket.roomId) {
-    socket.to(socket.roomId).emit('user-left', {
-      socketId: socket.id
-    });
+ws.on('close', () => {
+  if (ws.roomId && ws.clientId) {
+    broadcastToRoom(ws.roomId, {
+      type: 'user-left',
+      socketId: ws.clientId
+    }, ws);
   }
 });
 ```
@@ -275,55 +328,19 @@ socket.on('disconnect', () => {
 
 ```
 1. Client connects to WebSocket
-   └─> Server: connection established
+   └─> Server: connection established (ws://localhost:8000/ws/{roomId})
 
-2. Server sends auth:challenge
-   └─> Server: socket.emit('auth:challenge')
+2. Client sends auth message with JWT
+   └─> Client: ws.send(JSON.stringify({ type: 'auth', token, clientId }))
 
-3. Client sends auth:token with JWT
-   └─> Client: socket.emit('auth:token', { token })
+3. Server validates JWT
+   ├─> Valid: ws.send(JSON.stringify({ type: 'auth:success' }))
+   └─> Invalid: ws.send(JSON.stringify({ type: 'auth:failed', message }))
+           └─> ws.close()
 
-4. Server validates JWT
-   ├─> Valid: socket.emit('auth:success')
-   └─> Invalid: socket.emit('auth:failed', { message })
-           └─> socket.disconnect()
-
-5. Client can now join rooms and signal
+4. Client can now join rooms and signal
 ```
 
-## Middleware Example
-
-```javascript
-const jwt = require('jsonwebtoken');
-
-io.use((socket, next) => {
-  // Optional: Accept token in connection auth
-  const token = socket.handshake.auth.token;
-  
-  if (token) {
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
-      socket.userId = decoded.id;
-      socket.authenticated = true;
-      return next();
-    } catch (error) {
-      // Will challenge for token via auth:challenge
-    }
-  }
-  
-  // Continue without auth, will challenge via auth:challenge
-  next();
-});
-
-io.on('connection', (socket) => {
-  if (!socket.authenticated) {
-    // Challenge for authentication
-    socket.emit('auth:challenge');
-  }
-  
-  // ... handle other events
-});
-```
 
 ## Room Management
 
@@ -346,49 +363,23 @@ Example data structure:
 
 ## Security Considerations
 
-1. **HTTPS/WSS Required**: 
-   - Server MUST use HTTPS (not HTTP)
-   - WebSocket connections MUST use WSS (not WS)
-   - Valid SSL/TLS certificates required
-   - Self-signed certificates acceptable for development only
-2. **JWT Validation**: Always validate JWT before processing room/signal events
-3. **Token Expiration**: Set appropriate JWT expiration times
-4. **Room Authorization**: Optionally add room-level access control
-5. **Rate Limiting**: Implement rate limiting on auth attempts
-6. **CORS**: Configure appropriate CORS settings for HTTPS origins only
-7. **Connection Limits**: Set max connections per user/IP
-8. **Message Validation**: Validate all incoming message payloads
+1. **JWT Validation**: Always validate JWT before processing room/signal events
+2. **Token Expiration**: Set appropriate JWT expiration times
+3. **Room Authorization**: Optionally add room-level access control
+4. **Rate Limiting**: Implement rate limiting on auth attempts
+5. **CORS**: Configure appropriate CORS settings
+6. **Connection Limits**: Set max connections per user/IP
+7. **Message Validation**: Validate all incoming message payloads
+8. **WebSocket Endpoint**: Connections are made to `/ws/{roomId}` where roomId is included in the path
 
 ## Environment Variables
 
 Server should use:
 ```env
 JWT_SECRET=your-secret-key
-PORT=3001
-CORS_ORIGIN=https://localhost:3000
-
-# SSL Certificate paths (for HTTPS)
-SSL_KEY_PATH=./key.pem
-SSL_CERT_PATH=./cert.pem
+PORT=8000
+CORS_ORIGIN=http://localhost:3000
 ```
-
-## SSL Certificate Setup
-
-### Development (Self-Signed Certificate)
-
-Generate a self-signed certificate:
-
-```bash
-openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem -days 365 -nodes
-```
-
-### Production
-
-Use certificates from a Certificate Authority:
-- Let's Encrypt (free, automated)
-- Commercial CA (Digicert, GlobalSign, etc.)
-
-Configure your server to use these certificates for HTTPS/WSS.
 
 ## Testing Checklist
 
@@ -406,38 +397,183 @@ Configure your server to use these certificates for HTTPS/WSS.
 
 ## Example Implementation (Node.js)
 
-See example server implementation:
+See example server implementation using native WebSocket:
 
 ```javascript
 const express = require('express');
-const https = require('https');
-const fs = require('fs');
-const socketIO = require('socket.io');
+const http = require('http');
+const WebSocket = require('ws');
 const jwt = require('jsonwebtoken');
+const url = require('url');
 
 const app = express();
+const server = http.createServer(app);
 
-// SSL Certificate configuration (REQUIRED)
-const serverOptions = {
-  key: fs.readFileSync(process.env.SSL_KEY_PATH || './key.pem'),
-  cert: fs.readFileSync(process.env.SSL_CERT_PATH || './cert.pem')
-};
+// Create WebSocket server
+const wss = new WebSocket.Server({ noServer: true });
 
-// Create HTTPS server (not HTTP)
-const server = https.createServer(serverOptions, app);
+// Store connected clients by room
+const rooms = new Map();
 
-// Socket.IO with secure configuration
-const io = socketIO(server, {
-  cors: {
-    origin: process.env.CORS_ORIGIN || 'https://localhost:3000',
-    methods: ['GET', 'POST'],
-    credentials: true
-  },
-  transports: ['websocket'],  // WSS only
-  secure: true
+// Handle WebSocket upgrade
+server.on('upgrade', (request, socket, head) => {
+  const pathname = url.parse(request.url).pathname;
+  
+  // Check if path matches /ws/{roomId}
+  if (pathname.startsWith('/ws/')) {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      const roomId = pathname.replace('/ws/', '');
+      wss.emit('connection', ws, request, roomId);
+    });
+  } else {
+    socket.destroy();
+  }
 });
 
+// Handle WebSocket connections
+wss.on('connection', (ws, request, roomId) => {
+  console.log(`New connection to room: ${roomId}`);
+  
+  ws.on('message', (data) => {
+    try {
+      const message = JSON.parse(data);
+      
+      switch (message.type) {
+        case 'auth':
+          handleAuth(ws, message);
+          break;
+        case 'join-room':
+          handleJoinRoom(ws, message, roomId);
+          break;
+        case 'signal':
+          handleSignal(ws, message);
+          break;
+      }
+    } catch (error) {
+      console.error('Error parsing message:', error);
+    }
+  });
+  
+  ws.on('close', () => {
+    handleDisconnect(ws, roomId);
+  });
+});
+
+function handleAuth(ws, message) {
+  try {
+    const decoded = jwt.verify(message.token, process.env.JWT_SECRET);
+    ws.userId = decoded.id;
+    ws.clientId = message.clientId;
+    ws.authenticated = true;
+    ws.send(JSON.stringify({ type: 'auth:success' }));
+  } catch (error) {
+    ws.send(JSON.stringify({ 
+      type: 'auth:failed', 
+      message: 'Invalid token' 
+    }));
+    ws.close();
+  }
+}
+
+function handleJoinRoom(ws, message, roomId) {
+  if (!ws.authenticated) {
+    ws.send(JSON.stringify({ 
+      type: 'auth:failed', 
+      message: 'Not authenticated' 
+    }));
+    return;
+  }
+  
+  ws.roomId = roomId;
+  ws.userName = message.userName;
+  
+  // Get existing users in room
+  const usersInRoom = getUsersInRoom(roomId);
+  
+  // Add user to room
+  if (!rooms.has(roomId)) {
+    rooms.set(roomId, new Set());
+  }
+  rooms.get(roomId).add(ws);
+  
+  // Send existing users to new user
+  ws.send(JSON.stringify({
+    type: 'users-in-room',
+    users: usersInRoom
+  }));
+  
+  // Notify others in room
+  broadcastToRoom(roomId, {
+    type: 'user-joined',
+    socketId: ws.clientId,
+    userName: ws.userName
+  }, ws);
+}
+
+function handleSignal(ws, message) {
+  if (!ws.authenticated) return;
+  
+  const { signal, to, userName } = message;
+  
+  // Find target client
+  const targetClient = findClientById(to);
+  if (targetClient && targetClient.readyState === WebSocket.OPEN) {
+    targetClient.send(JSON.stringify({
+      type: 'signal',
+      signal: signal,
+      from: ws.clientId,
+      userName: userName
+    }));
+  }
+}
+
+function handleDisconnect(ws, roomId) {
+  if (rooms.has(roomId)) {
+    rooms.get(roomId).delete(ws);
+    
+    if (ws.clientId) {
+      broadcastToRoom(roomId, {
+        type: 'user-left',
+        socketId: ws.clientId
+      });
+    }
+  }
+}
+
+function getUsersInRoom(roomId) {
+  if (!rooms.has(roomId)) return [];
+  
+  return Array.from(rooms.get(roomId))
+    .filter(client => client.authenticated)
+    .map(client => ({
+      socketId: client.clientId,
+      userName: client.userName
+    }));
+}
+
+function broadcastToRoom(roomId, message, excludeWs = null) {
+  if (!rooms.has(roomId)) return;
+  
+  rooms.get(roomId).forEach(client => {
+    if (client !== excludeWs && client.readyState === WebSocket.OPEN) {
+      client.send(JSON.stringify(message));
+    }
+  });
+}
+
+function findClientById(clientId) {
+  for (const room of rooms.values()) {
+    for (const client of room) {
+      if (client.clientId === clientId) {
+        return client;
+      }
+    }
+  }
+  return null;
+}
+
 // Auth endpoint
+app.use(express.json());
 app.post('/auth/login', async (req, res) => {
   const { username, password } = req.body;
   
@@ -458,29 +594,8 @@ app.post('/auth/login', async (req, res) => {
   }
 });
 
-// Socket.IO connection
-io.on('connection', (socket) => {
-  socket.emit('auth:challenge');
-  
-  socket.on('auth:token', ({ token }) => {
-    // Validate JWT and handle authentication
-  });
-  
-  socket.on('join-room', ({ roomId, userName }) => {
-    // Handle room joining
-  });
-  
-  socket.on('signal', ({ signal, to, userName }) => {
-    // Forward signaling data
-  });
-  
-  socket.on('disconnect', () => {
-    // Handle disconnection
-  });
-});
-
-server.listen(3001, () => {
-  console.log('Server running on port 3001');
+server.listen(8000, () => {
+  console.log('Server running on port 8000');
 });
 ```
 

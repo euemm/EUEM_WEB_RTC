@@ -4,11 +4,13 @@ export interface LoginCredentials {
 }
 
 export interface AuthResponse {
-  token: string;
-  user: {
+  token?: string;
+  access_token?: string;  // FastAPI often uses this name
+  user?: {
     id: string;
     username: string;
   };
+  username?: string;  // Sometimes returned directly
 }
 
 export interface AuthError {

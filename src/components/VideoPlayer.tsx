@@ -12,9 +12,26 @@ export default function VideoPlayer({ peer }: VideoPlayerProps) {
 
   useEffect(() => {
     if (peer.stream && videoRef.current) {
+      console.log('[VideoPlayer] Setting stream for peer:', peer.peerId);
       videoRef.current.srcObject = peer.stream;
+    } else if (!peer.stream && videoRef.current) {
+      console.log('[VideoPlayer] Clearing stream for peer:', peer.peerId);
+      videoRef.current.srcObject = null;
     }
-  }, [peer.stream]);
+
+    // Cleanup when component unmounts or stream changes
+    return () => {
+      if (videoRef.current) {
+        console.log('[VideoPlayer] Cleanup for peer:', peer.peerId);
+        videoRef.current.srcObject = null;
+      }
+    };
+  }, [peer.stream, peer.peerId]);
+
+  // Don't render if no stream
+  if (!peer.stream) {
+    return null;
+  }
 
   return (
     <div className="relative bg-gray-900 rounded-lg overflow-hidden shadow-lg">
