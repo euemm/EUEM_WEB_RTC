@@ -8,12 +8,57 @@ import { authService } from "@/services/authService";
 const SIGNALING_SERVER_BASE_URL =
   process.env.NEXT_PUBLIC_SIGNALING_SERVER_URL || "ws://localhost:8000";
 
-const ICE_SERVERS = {
-  iceServers: [
+const API_BASE_URL = 
+  process.env.NEXT_PUBLIC_API_BASE_URL || "https://localhost:8000";
+
+// Fetch TURN credentials from server
+const fetchTurnCredentials = async (token: string): Promise<RTCIceServer[]> => {
+  try {
+    console.log('[useWebRTC] Fetching TURN credentials from server...');
+    const response = await fetch(`${API_BASE_URL}/auth/turn-credentials`, {
+      headers: { 
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json'
+      }
+    });
+
+    if (!response.ok) {
+      console.warn('[useWebRTC] Failed to fetch TURN credentials:', response.status);
+      return [];
+    }
+
+    const creds = await response.json();
+    console.log('[useWebRTC] TURN credentials received:', creds.urls);
+
+    return [{
+      urls: creds.urls,
+      username: creds.username,
+      credential: creds.credential
+    }];
+  } catch (error) {
+    console.warn('[useWebRTC] Error fetching TURN credentials:', error);
+    return [];
+  }
+};
+
+// Build ICE servers configuration with STUN and dynamic TURN from server
+const buildIceServers = async (token: string) => {
+  const iceServers: RTCIceServer[] = [
     {
       urls: process.env.NEXT_PUBLIC_STUN_SERVER_URL || "stun:stun.l.google.com:19302",
     },
-  ],
+  ];
+
+  // Fetch TURN credentials from server
+  const turnServers = await fetchTurnCredentials(token);
+  if (turnServers.length > 0) {
+    iceServers.push(...turnServers);
+    console.log('[useWebRTC] ICE servers configured with STUN and TURN');
+  } else {
+    console.log('[useWebRTC] ICE servers configured with STUN only');
+  }
+
+  return { iceServers };
 };
 
 export function useWebRTC(roomId: string, userName: string) {
@@ -25,6 +70,7 @@ export function useWebRTC(roomId: string, userName: string) {
   const socketRef = useRef<WebSocket | null>(null);
   const peersRef = useRef<PeerConnection[]>([]);
   const clientIdRef = useRef<string>(`client-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
+  const iceServersConfigRef = useRef<{ iceServers: RTCIceServer[] } | null>(null);
 
   useEffect(() => {
     console.log('[useWebRTC] Hook called with:', { roomId, userName });
@@ -44,12 +90,18 @@ export function useWebRTC(roomId: string, userName: string) {
       return;
     }
 
-    console.log('[useWebRTC] Requesting camera/microphone access...');
-    
-    // Get user media
-    navigator.mediaDevices
-      .getUserMedia({ video: true, audio: true })
-      .then((stream) => {
+    // Fetch ICE servers configuration (including TURN credentials from server)
+    const initializeWebRTC = async () => {
+      try {
+        // Fetch ICE servers configuration
+        const iceConfig = await buildIceServers(token);
+        iceServersConfigRef.current = iceConfig;
+        console.log('[useWebRTC] ICE servers initialized');
+
+        console.log('[useWebRTC] Requesting camera/microphone access...');
+        
+        // Get user media
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
         // Check if component was unmounted before stream arrived
         if (isCleanedUp) {
           console.log('[useWebRTC] Component unmounted, stopping stream');
@@ -66,6 +118,10 @@ export function useWebRTC(roomId: string, userName: string) {
           console.log('[useWebRTC] Component unmounted, skipping WebSocket connection');
           return;
         }
+        
+        // WebSocket signaling for peer discovery and connection setup
+        // TURN server will be used during ICE candidate gathering
+        console.log('[useWebRTC] Connecting to signaling server with ICE config:', iceServersConfigRef.current);
         
         // WebSocket direct connection to /ws/{roomId}
         const wsURL = `${SIGNALING_SERVER_BASE_URL}/ws/${roomId}`;
@@ -232,7 +288,7 @@ export function useWebRTC(roomId: string, userName: string) {
               initiator: true,
               trickle: false,
               stream: stream,
-              config: ICE_SERVERS,
+              config: iceServersConfigRef.current || undefined,
             });
 
             peer.on("signal", (signal) => {
@@ -292,7 +348,7 @@ export function useWebRTC(roomId: string, userName: string) {
             initiator: false,
             trickle: false,
             stream: stream,
-            config: ICE_SERVERS,
+            config: iceServersConfigRef.current || undefined,
           });
 
           peer.on("signal", (signal) => {
@@ -357,7 +413,7 @@ export function useWebRTC(roomId: string, userName: string) {
             initiator: false,
             trickle: false,
             stream: stream,
-            config: ICE_SERVERS,
+            config: iceServersConfigRef.current || undefined,
           });
 
           peer.on("signal", (signal) => {
@@ -485,11 +541,19 @@ export function useWebRTC(roomId: string, userName: string) {
           
           console.log(`[useWebRTC] Peers count: ${prevLength} -> ${peersRef.current.length}`);
         };
-      })
-      .catch((err) => {
-        console.error("[useWebRTC] Error accessing media devices:", err);
-        setError("Failed to access camera/microphone. Please check permissions.");
-      });
+        
+      } catch (err) {
+        console.error("[useWebRTC] Error initializing WebRTC:", err);
+        if (err instanceof Error && err.name === 'NotAllowedError') {
+          setError("Failed to access camera/microphone. Please check permissions.");
+        } else {
+          setError("Failed to initialize WebRTC connection.");
+        }
+      }
+    };
+
+    // Start initialization
+    initializeWebRTC();
 
     console.log('[useWebRTC] Effect setup complete');
 

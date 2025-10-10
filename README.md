@@ -12,6 +12,8 @@ A modern WebRTC video conferencing client built with Next.js, TypeScript, and Ta
 - Responsive and modern UI
 - Dark mode support
 - WebSocket authentication with challenge-response
+- TURN server support for connections behind strict NATs/firewalls
+- Configurable STUN/TURN servers
 
 ## Tech Stack
 
@@ -40,16 +42,16 @@ NEXT_PUBLIC_SIGNALING_SERVER_URL=ws://localhost:8000
 
 # WebRTC Configuration
 NEXT_PUBLIC_STUN_SERVER_URL=stun:stun.l.google.com:19302
-NEXT_PUBLIC_TURN_SERVER_URL=
-NEXT_PUBLIC_TURN_USERNAME=
-NEXT_PUBLIC_TURN_CREDENTIAL=
+
+# Note: TURN credentials are fetched dynamically from the server
+# See TURN_CREDENTIALS_API.md for server implementation details
 
 # Application Configuration
 NEXT_PUBLIC_APP_NAME=EUEM WebRTC Client
 NEXT_PUBLIC_MAX_PARTICIPANTS=10
 ```
 
-See `ENV_SETUP.md` for detailed configuration instructions.
+See `ENV_SETUP.md` for detailed configuration instructions, `TURN_SERVER_SETUP.md` for TURN server setup, and `TURN_CREDENTIALS_API.md` for implementing the server-side TURN credentials API.
 
 ## Installation
 
@@ -148,7 +150,9 @@ For detailed authentication documentation, see `AUTHENTICATION.md`.
 - **Native WebSocket** for signaling (exchanging connection information)
 - **Simple-Peer** for WebRTC peer connections
 - **STUN servers** for NAT traversal
-- **TURN servers** (optional) for relay when direct connection fails
+- **TURN servers** for relay when direct connection fails (credentials fetched from server)
+- Dynamic ICE server configuration with time-limited TURN credentials
+- Automatic ICE candidate gathering with STUN/TURN support
 
 ### Security
 - **JWT Authentication**: All WebSocket connections require JWT authentication
