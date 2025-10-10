@@ -65,7 +65,7 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout }: Video
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              {userName}'s Room
+              {userName}&apos;s Room
             </h1>
             <div className="flex items-center gap-2 mt-1">
               <span className="text-sm text-gray-600 dark:text-gray-400">

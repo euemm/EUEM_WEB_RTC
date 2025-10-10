@@ -11,19 +11,21 @@ export default function VideoPlayer({ peer }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
-    if (peer.stream && videoRef.current) {
+    const videoElement = videoRef.current;
+    
+    if (peer.stream && videoElement) {
       console.log('[VideoPlayer] Setting stream for peer:', peer.peerId);
-      videoRef.current.srcObject = peer.stream;
-    } else if (!peer.stream && videoRef.current) {
+      videoElement.srcObject = peer.stream;
+    } else if (!peer.stream && videoElement) {
       console.log('[VideoPlayer] Clearing stream for peer:', peer.peerId);
-      videoRef.current.srcObject = null;
+      videoElement.srcObject = null;
     }
 
     // Cleanup when component unmounts or stream changes
     return () => {
-      if (videoRef.current) {
+      if (videoElement) {
         console.log('[VideoPlayer] Cleanup for peer:', peer.peerId);
-        videoRef.current.srcObject = null;
+        videoElement.srcObject = null;
       }
     };
   }, [peer.stream, peer.peerId]);
@@ -47,4 +49,5 @@ export default function VideoPlayer({ peer }: VideoPlayerProps) {
     </div>
   );
 }
+
 
