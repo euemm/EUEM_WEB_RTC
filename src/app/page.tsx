@@ -2,58 +2,63 @@
 
 import { useState, useEffect } from "react";
 import { authService } from "@/services/authService";
-import Login from "@/components/Login";
+import Terminal from "@/components/Terminal";
 import VideoRoom from "@/components/VideoRoom";
-import JoinRoom from "@/components/JoinRoom";
 
 export default function Home() {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [roomId, setRoomId] = useState<string>("");
-  const [userName, setUserName] = useState<string>("");
-  const [isJoined, setIsJoined] = useState<boolean>(false);
+  const [state, setState] = useState({
+    isAuthenticated: false,
+    roomId: "",
+    userName: "",
+    isJoined: false,
+  });
 
   useEffect(() => {
     // Check if user is already authenticated
-    setIsAuthenticated(authService.isAuthenticated());
+    setState((prev) => ({
+      ...prev,
+      isAuthenticated: authService.isAuthenticated(),
+    }));
   }, []);
 
-  const handleLoginSuccess = () => {
-    setIsAuthenticated(true);
-  };
-
-  const handleJoinRoom = (room: string, name: string) => {
-    setRoomId(room);
-    setUserName(name);
-    setIsJoined(true);
+  const handleStateChange = (newState: typeof state) => {
+    setState(newState);
   };
 
   const handleLeaveRoom = () => {
-    setIsJoined(false);
-    setRoomId("");
-    setUserName("");
+    setState((prev) => ({
+      ...prev,
+      roomId: "",
+      userName: "",
+      isJoined: false,
+    }));
   };
 
   const handleLogout = () => {
     authService.logout();
-    setIsAuthenticated(false);
-    setIsJoined(false);
-    setRoomId("");
-    setUserName("");
+    setState({
+      isAuthenticated: false,
+      roomId: "",
+      userName: "",
+      isJoined: false,
+    });
   };
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 dark:from-gray-900 dark:to-gray-800">
-      {!isAuthenticated ? (
-        <Login onLoginSuccess={handleLoginSuccess} />
-      ) : !isJoined ? (
-        <JoinRoom onJoin={handleJoinRoom} onLogout={handleLogout} />
+    <main className="h-screen bg-black overflow-hidden">
+      {!state.isJoined ? (
+        <Terminal onStateChange={handleStateChange} currentState={state} />
       ) : (
-        <VideoRoom
-          roomId={roomId}
-          userName={userName}
-          onLeave={handleLeaveRoom}
-          onLogout={handleLogout}
-        />
+        <div className="h-screen flex flex-col">
+          <div className="flex-1">
+            <VideoRoom
+              roomId={state.roomId}
+              userName={state.userName}
+              onLeave={handleLeaveRoom}
+              onLogout={handleLogout}
+            />
+          </div>
+        </div>
       )}
     </main>
   );

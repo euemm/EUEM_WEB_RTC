@@ -36,15 +36,15 @@ export default function VideoPlayer({ peer }: VideoPlayerProps) {
   }
 
   return (
-    <div className="relative bg-gray-900 rounded-lg overflow-hidden shadow-lg">
+    <div className="relative bg-black border border-green-400 overflow-hidden">
       <video
         ref={videoRef}
         autoPlay
         playsInline
         className="w-full h-full object-cover"
       />
-      <div className="absolute bottom-4 left-4 bg-black bg-opacity-50 px-3 py-1 rounded-full text-white text-sm">
-        {peer.userName || "Anonymous"}
+      <div className="absolute top-2 left-2 bg-black border border-green-400 px-2 py-1 text-green-400 text-xs font-mono">
+        [REMOTE] {peer.userName || "Anonymous"}
       </div>
     </div>
   );
