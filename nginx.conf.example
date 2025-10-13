@@ -2,9 +2,11 @@
 # Place this inside your server block
 
 # Serve the Next.js app from /web-rtc/ subdirectory
+# The trailing slash in location with no path in proxy_pass strips the prefix
 location /web-rtc/ {
     # Proxy pass to Next.js running on port 3030
-    proxy_pass http://localhost:3030/web-rtc/;
+    # Note: No path after port - nginx will strip /web-rtc/ prefix
+    proxy_pass http://localhost:3030/;
     
     # Required headers for Next.js
     proxy_http_version 1.1;
@@ -27,8 +29,9 @@ location /web-rtc/ {
 }
 
 # Handle Next.js static files (_next/)
+# These are served with /web-rtc prefix due to assetPrefix
 location /web-rtc/_next/ {
-    proxy_pass http://localhost:3030/web-rtc/_next/;
+    proxy_pass http://localhost:3030/_next/;
     proxy_http_version 1.1;
     proxy_set_header Host $host;
     

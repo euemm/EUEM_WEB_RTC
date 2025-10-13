@@ -4,12 +4,8 @@ const nextConfig = {
   // This prevents duplicate WebSocket connections and media stream requests
   reactStrictMode: false,
   
-  // Base path for serving the app from a subdirectory
-  // Set this to match your nginx location (e.g., '/web-rtc')
-  // To serve from root, set to ''
-  basePath: '/web-rtc',
-  
-  // Asset prefix for CDN or subdirectory serving
+  // Asset prefix for serving from nginx subdirectory
+  // Nginx strips the prefix, so Next.js serves from / but client fetches from /web-rtc/
   assetPrefix: '/web-rtc',
 }
 
