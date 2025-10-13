@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useImperativeHandle } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import VideoPlayer from "@/components/VideoPlayer";
 
@@ -33,7 +33,7 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout, control
     }
   }, [localStream]);
 
-  const toggleAudio = () => {
+  const toggleAudio = useCallback(() => {
     if (localStream) {
       const newState = !isAudioEnabled;
       localStream.getAudioTracks().forEach((track) => {
@@ -41,9 +41,9 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout, control
       });
       setIsAudioEnabled(newState);
     }
-  };
+  }, [localStream, isAudioEnabled]);
 
-  const toggleVideo = () => {
+  const toggleVideo = useCallback(() => {
     if (localStream) {
       const newState = !isVideoEnabled;
       localStream.getVideoTracks().forEach((track) => {
@@ -51,10 +51,10 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout, control
       });
       setIsVideoEnabled(newState);
     }
-  };
+  }, [localStream, isVideoEnabled]);
 
-  const getAudioState = () => isAudioEnabled;
-  const getVideoState = () => isVideoEnabled;
+  const getAudioState = useCallback(() => isAudioEnabled, [isAudioEnabled]);
+  const getVideoState = useCallback(() => isVideoEnabled, [isVideoEnabled]);
 
   // Expose controls through ref
   useEffect(() => {
@@ -64,7 +64,7 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout, control
       getAudioState,
       getVideoState,
     };
-  }, [isAudioEnabled, isVideoEnabled, localStream]);
+  }, [controlsRef, toggleAudio, toggleVideo, getAudioState, getVideoState]);
 
   const handleLeave = () => {
     if (localStream) {

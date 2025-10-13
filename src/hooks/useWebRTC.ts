@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useCallback } from "react";
 import Peer from "simple-peer";
 import { PeerConnection } from "@/types/webrtc";
 import { authService } from "@/services/authService";
@@ -77,11 +77,11 @@ export function useWebRTC(
   const iceServersConfigRef = useRef<{ iceServers: RTCIceServer[] } | null>(null);
 
   // Helper function to log to terminal
-  const terminalLog = (message: string, type: "info" | "error" | "success" = "info") => {
+  const terminalLog = useCallback((message: string, type: "info" | "error" | "success" = "info") => {
     if (terminalLogRef?.current) {
       terminalLogRef.current(message, type);
     }
-  };
+  }, [terminalLogRef]);
 
   useEffect(() => {
     console.log('[useWebRTC] Hook called with:', { roomId, userName });
@@ -622,7 +622,7 @@ export function useWebRTC(
       
       console.log('[useWebRTC] Cleanup complete');
     };
-  }, [roomId, userName]);
+  }, [roomId, userName, terminalLog]);
 
   const updatePeerStream = (peerId: string, stream: MediaStream) => {
     setPeers((prevPeers) =>
