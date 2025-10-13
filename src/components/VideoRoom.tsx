@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useImperativeHandle } from "react";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import VideoPlayer from "@/components/VideoPlayer";
 
@@ -9,17 +9,23 @@ interface VideoRoomProps {
   userName: string;
   onLeave: () => void;
   onLogout: () => void;
+  controlsRef: React.MutableRefObject<{
+    toggleAudio: () => void;
+    toggleVideo: () => void;
+    getAudioState: () => boolean;
+    getVideoState: () => boolean;
+  } | null>;
+  terminalLogRef: React.MutableRefObject<((message: string, type?: "info" | "error" | "success") => void) | null>;
 }
 
-export default function VideoRoom({ roomId, userName, onLeave, onLogout }: VideoRoomProps) {
+export default function VideoRoom({ roomId, userName, onLeave, onLogout, controlsRef, terminalLogRef }: VideoRoomProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isAudioEnabled, setIsAudioEnabled] = useState(true);
   const [isVideoEnabled, setIsVideoEnabled] = useState(true);
-  const [isCopied, setIsCopied] = useState(false);
 
   console.log('[VideoRoom] Component mounted with:', { roomId, userName });
 
-  const { peers, localStream, error } = useWebRTC(roomId, userName);
+  const { peers, localStream, error } = useWebRTC(roomId, userName, terminalLogRef);
 
   useEffect(() => {
     if (localStream && videoRef.current) {
@@ -29,27 +35,36 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout }: Video
 
   const toggleAudio = () => {
     if (localStream) {
+      const newState = !isAudioEnabled;
       localStream.getAudioTracks().forEach((track) => {
-        track.enabled = !track.enabled;
+        track.enabled = newState;
       });
-      setIsAudioEnabled(!isAudioEnabled);
+      setIsAudioEnabled(newState);
     }
   };
 
   const toggleVideo = () => {
     if (localStream) {
+      const newState = !isVideoEnabled;
       localStream.getVideoTracks().forEach((track) => {
-        track.enabled = !track.enabled;
+        track.enabled = newState;
       });
-      setIsVideoEnabled(!isVideoEnabled);
+      setIsVideoEnabled(newState);
     }
   };
 
-  const copyRoomId = () => {
-    navigator.clipboard.writeText(roomId);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
-  };
+  const getAudioState = () => isAudioEnabled;
+  const getVideoState = () => isVideoEnabled;
+
+  // Expose controls through ref
+  useEffect(() => {
+    controlsRef.current = {
+      toggleAudio,
+      toggleVideo,
+      getAudioState,
+      getVideoState,
+    };
+  }, [isAudioEnabled, isVideoEnabled, localStream]);
 
   const handleLeave = () => {
     if (localStream) {
@@ -59,22 +74,25 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout }: Video
   };
 
   return (
-    <div className="flex flex-col h-screen bg-black">
+    <div className="flex flex-col h-full bg-black">
       {/* Terminal-style Header */}
-      <div className="bg-black border-b border-green-400 px-4 py-2 font-mono text-green-400 text-sm">
+      <div className="bg-black border-b border-green-400 px-2 sm:px-4 py-1 sm:py-2 font-mono text-green-400 text-xs sm:text-sm">
         <div className="flex items-center justify-between">
           <div>
             <span className="text-green-400">[ROOM: {roomId}]</span>
-            <span className="ml-4 text-green-400">[USER: {userName}]</span>
-            <span className="ml-4 text-green-400">[PEERS: {peers.length + 1}]</span>
           </div>
-          <div className="flex items-center gap-4">
-            <button
-              onClick={copyRoomId}
-              className="text-green-400 hover:text-green-300 border border-green-400 px-2 py-1"
-            >
-              {isCopied ? "[COPIED]" : "[COPY ROOM ID]"}
-            </button>
+          <div>
+            <span className="text-green-400">[PEERS: {peers.length + 1}]</span>
+          </div>
+        </div>
+        <div className="mt-1 flex items-center justify-between text-xs">
+          <div>
+            <span className={isAudioEnabled ? "text-green-400" : "text-red-400"}>
+              [MIC: {isAudioEnabled ? "ON" : "OFF"}]
+            </span>
+            <span className={`ml-2 ${isVideoEnabled ? "text-green-400" : "text-red-400"}`}>
+              [CAM: {isVideoEnabled ? "ON" : "OFF"}]
+            </span>
           </div>
         </div>
       </div>
@@ -87,7 +105,7 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout }: Video
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 h-full">
+        <div className="grid grid-cols-1 gap-2 h-full">
           {/* Local Video */}
           <div className="relative bg-black border border-green-400 overflow-hidden">
             <video
@@ -106,40 +124,6 @@ export default function VideoRoom({ roomId, userName, onLeave, onLogout }: Video
           {peers.map((peer) => (
             <VideoPlayer key={peer.peerId} peer={peer} />
           ))}
-        </div>
-      </div>
-
-      {/* Terminal-style Controls */}
-      <div className="bg-black border-t border-green-400 px-4 py-3 font-mono text-sm">
-        <div className="flex items-center justify-center gap-4">
-          <button
-            onClick={toggleAudio}
-            className={`px-4 py-2 border transition-all ${
-              isAudioEnabled
-                ? "border-green-400 text-green-400 hover:bg-green-400 hover:text-black"
-                : "border-red-400 text-red-400 bg-red-900"
-            }`}
-          >
-            {isAudioEnabled ? "[MIC: ON]" : "[MIC: OFF]"}
-          </button>
-
-          <button
-            onClick={toggleVideo}
-            className={`px-4 py-2 border transition-all ${
-              isVideoEnabled
-                ? "border-green-400 text-green-400 hover:bg-green-400 hover:text-black"
-                : "border-red-400 text-red-400 bg-red-900"
-            }`}
-          >
-            {isVideoEnabled ? "[CAM: ON]" : "[CAM: OFF]"}
-          </button>
-
-          <button
-            onClick={handleLeave}
-            className="px-4 py-2 border border-red-400 text-red-400 hover:bg-red-400 hover:text-black transition-all"
-          >
-            [LEAVE ROOM]
-          </button>
         </div>
       </div>
     </div>

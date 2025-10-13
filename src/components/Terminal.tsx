@@ -21,16 +21,23 @@ interface TerminalProps {
     userName: string;
     isJoined: boolean;
   };
+  videoControlsRef: React.MutableRefObject<{
+    toggleAudio: () => void;
+    toggleVideo: () => void;
+    getAudioState: () => boolean;
+    getVideoState: () => boolean;
+  } | null>;
+  onLogReady?: (logFn: (message: string, type?: "info" | "error" | "success") => void) => void;
 }
 
-export default function Terminal({ onStateChange, currentState }: TerminalProps) {
+export default function Terminal({ onStateChange, currentState, videoControlsRef, onLogReady }: TerminalProps) {
   const [lines, setLines] = useState<TerminalLine[]>([]);
   const [currentInput, setCurrentInput] = useState("");
   const [commandHistory, setCommandHistory] = useState<string[]>([]);
   const [historyIndex, setHistoryIndex] = useState(-1);
   const [awaitingInput, setAwaitingInput] = useState<{
-    type: "username" | "password" | "name" | "roomId" | null;
-    data: { username?: string; roomId?: string };
+    type: "username" | "password" | null;
+    data: { username?: string };
   }>({ type: null, data: {} });
 
   const terminalEndRef = useRef<HTMLDivElement>(null);
@@ -53,6 +60,17 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
       { type: "output", content: "" },
     ]);
   }, []);
+
+  // Expose log function to parent
+  useEffect(() => {
+    if (onLogReady) {
+      const logFunction = (message: string, type: "info" | "error" | "success" = "info") => {
+        const lineType = type === "info" ? "output" : type;
+        addLine({ type: lineType, content: message });
+      };
+      onLogReady(logFunction);
+    }
+  }, [onLogReady]);
 
   useEffect(() => {
     terminalEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -77,17 +95,11 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
     if (awaitingInput.type === "username") {
       return "username: ";
     }
-    if (awaitingInput.type === "name") {
-      return "name: ";
-    }
-    if (awaitingInput.type === "roomId") {
-      return "room-id: ";
-    }
     if (currentState.isJoined) {
       return `[${currentState.roomId}]$ `;
     }
-    if (currentState.isAuthenticated) {
-      return "euem$ ";
+    if (currentState.isAuthenticated && currentState.userName) {
+      return `${currentState.userName}$ `;
     }
     return "guest$ ";
   };
@@ -100,11 +112,15 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
     try {
       addLine({ type: "output", content: "Authenticating..." });
       await authService.login({ username, password });
+      
+      // Store username in case the API response doesn't include it
+      authService.setUser({ id: username, username });
+      
       addLines([
         { type: "success", content: "Login successful!" },
         { type: "output", content: "" },
       ]);
-      onStateChange({ ...currentState, isAuthenticated: true });
+      onStateChange({ ...currentState, isAuthenticated: true, userName: username });
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Authentication failed";
       addLines([
@@ -129,27 +145,51 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
 
     switch (command.toLowerCase()) {
       case "help":
-        addLines([
-          { type: "output", content: "" },
-          { type: "output", content: "Available commands:" },
-          { type: "output", content: "" },
-          { type: "output", content: "  login              - Login to the system" },
-          { type: "output", content: "  logout             - Logout from the system" },
-          { type: "output", content: "  join [room-id]     - Join a video room (generates ID if not provided)" },
-          { type: "output", content: "  leave              - Leave the current room" },
-          { type: "output", content: "  status             - Show current status" },
-          { type: "output", content: "  about              - About this application" },
-          { type: "output", content: "  version            - Show version information" },
-          { type: "output", content: "  clear              - Clear the terminal" },
-          { type: "output", content: "  help               - Show this help message" },
-          { type: "output", content: "" },
-        ]);
+        if (currentState.isJoined) {
+          addLines([
+            { type: "output", content: "" },
+            { type: "output", content: "Available commands:" },
+            { type: "output", content: "" },
+            { type: "output", content: "  mic on/off         - Toggle microphone" },
+            { type: "output", content: "  camera on/off      - Toggle camera" },
+            { type: "output", content: "  leave              - Leave the current room" },
+            { type: "output", content: "  status             - Show current status" },
+            { type: "output", content: "  about              - About this application" },
+            { type: "output", content: "  clear              - Clear the terminal" },
+            { type: "output", content: "  help               - Show this help message" },
+            { type: "output", content: "" },
+          ]);
+        } else if (currentState.isAuthenticated) {
+          addLines([
+            { type: "output", content: "" },
+            { type: "output", content: "Available commands:" },
+            { type: "output", content: "" },
+            { type: "output", content: "  logout             - Logout from the system" },
+            { type: "output", content: "  join [room-id]     - Join a video room (generates ID if not provided)" },
+            { type: "output", content: "  status             - Show current status" },
+            { type: "output", content: "  about              - About this application" },
+            { type: "output", content: "  clear              - Clear the terminal" },
+            { type: "output", content: "  help               - Show this help message" },
+            { type: "output", content: "" },
+          ]);
+        } else {
+          addLines([
+            { type: "output", content: "" },
+            { type: "output", content: "Available commands:" },
+            { type: "output", content: "" },
+            { type: "output", content: "  login              - Login to the system" },
+            { type: "output", content: "  about              - About this application" },
+            { type: "output", content: "  clear              - Clear the terminal" },
+            { type: "output", content: "  help               - Show this help message" },
+            { type: "output", content: "" },
+          ]);
+        }
         break;
 
       case "about":
         addLines([
           { type: "output", content: "" },
-          { type: "output", content: "EUEM WebRTC Terminal" },
+          { type: "output", content: "EUEM WebRTC Terminal v1.0.0" },
           { type: "output", content: "-".repeat(40) },
           { type: "output", content: "A terminal-style interface for WebRTC video conferencing." },
           { type: "output", content: "Built with Next.js, TypeScript, and WebRTC technology." },
@@ -159,15 +199,6 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
           { type: "output", content: "  - Real-time video/audio communication" },
           { type: "output", content: "  - Command-line interface" },
           { type: "output", content: "  - TURN server support for NAT traversal" },
-          { type: "output", content: "" },
-        ]);
-        break;
-
-      case "version":
-        addLines([
-          { type: "output", content: "" },
-          { type: "output", content: "EUEM WebRTC Terminal v1.0.0" },
-          { type: "output", content: "Copyright 2025 - All rights reserved" },
           { type: "output", content: "" },
         ]);
         break;
@@ -186,7 +217,7 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
       case "logout":
         if (!currentState.isAuthenticated) {
           addLines([
-            { type: "error", content: "Not logged in." },
+            { type: "error", content: "Command not available. Please login first." },
             { type: "output", content: "" },
           ]);
         } else {
@@ -207,7 +238,7 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
       case "join":
         if (!currentState.isAuthenticated) {
           addLines([
-            { type: "error", content: "Please login first." },
+            { type: "error", content: "Command not available. Please login first." },
             { type: "output", content: "" },
           ]);
         } else if (currentState.isJoined) {
@@ -220,12 +251,25 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
           if (!args[0]) {
             addLine({ type: "output", content: `Generated room ID: ${roomId}` });
           }
-          setAwaitingInput({ type: "name", data: { roomId } });
+          addLines([
+            { type: "success", content: `Joining room ${roomId} as ${currentState.userName}...` },
+            { type: "output", content: "" },
+          ]);
+          onStateChange({
+            ...currentState,
+            roomId,
+            isJoined: true,
+          });
         }
         break;
 
       case "leave":
-        if (!currentState.isJoined) {
+        if (!currentState.isAuthenticated) {
+          addLines([
+            { type: "error", content: "Command not available. Please login first." },
+            { type: "output", content: "" },
+          ]);
+        } else if (!currentState.isJoined) {
           addLines([
             { type: "error", content: "Not in a room." },
             { type: "output", content: "" },
@@ -238,35 +282,117 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
           onStateChange({
             ...currentState,
             roomId: "",
-            userName: "",
             isJoined: false,
           });
         }
         break;
 
       case "status":
-        addLines([
-          { type: "output", content: "" },
-          { type: "output", content: "System Status:" },
-          { type: "output", content: "-".repeat(40) },
-          {
-            type: "output",
-            content: `Authentication: ${currentState.isAuthenticated ? "Logged in" : "Not logged in"}`,
-          },
-          {
-            type: "output",
-            content: `Room: ${currentState.isJoined ? currentState.roomId : "Not in a room"}`,
-          },
-          {
-            type: "output",
-            content: `User: ${currentState.userName || "N/A"}`,
-          },
-          { type: "output", content: "" },
-        ]);
+        if (!currentState.isAuthenticated) {
+          addLines([
+            { type: "error", content: "Command not available. Please login first." },
+            { type: "output", content: "" },
+          ]);
+        } else {
+          addLines([
+            { type: "output", content: "" },
+            { type: "output", content: "System Status:" },
+            { type: "output", content: "-".repeat(40) },
+            {
+              type: "output",
+              content: `Authentication: ${currentState.isAuthenticated ? "Logged in" : "Not logged in"}`,
+            },
+            {
+              type: "output",
+              content: `Room: ${currentState.isJoined ? currentState.roomId : "Not in a room"}`,
+            },
+            {
+              type: "output",
+              content: `User: ${currentState.userName || "N/A"}`,
+            },
+            { type: "output", content: "" },
+          ]);
+        }
         break;
 
       case "clear":
         setLines([]);
+        break;
+
+      case "mic":
+        if (!currentState.isJoined) {
+          addLines([
+            { type: "error", content: "Not in a room. Use 'join' to enter a room first." },
+            { type: "output", content: "" },
+          ]);
+        } else if (!videoControlsRef.current) {
+          addLines([
+            { type: "error", content: "Video controls not available." },
+            { type: "output", content: "" },
+          ]);
+        } else {
+          const action = args[0]?.toLowerCase();
+          if (action === "on" || action === "off") {
+            const currentState = videoControlsRef.current.getAudioState();
+            const targetState = action === "on";
+            
+            if (currentState === targetState) {
+              addLines([
+                { type: "output", content: `Microphone is already ${action}.` },
+                { type: "output", content: "" },
+              ]);
+            } else {
+              videoControlsRef.current.toggleAudio();
+              addLines([
+                { type: "success", content: `Microphone turned ${action}.` },
+                { type: "output", content: "" },
+              ]);
+            }
+          } else {
+            addLines([
+              { type: "error", content: "Usage: mic on/off" },
+              { type: "output", content: "" },
+            ]);
+          }
+        }
+        break;
+
+      case "camera":
+        if (!currentState.isJoined) {
+          addLines([
+            { type: "error", content: "Not in a room. Use 'join' to enter a room first." },
+            { type: "output", content: "" },
+          ]);
+        } else if (!videoControlsRef.current) {
+          addLines([
+            { type: "error", content: "Video controls not available." },
+            { type: "output", content: "" },
+          ]);
+        } else {
+          const action = args[0]?.toLowerCase();
+          if (action === "on" || action === "off") {
+            const currentState = videoControlsRef.current.getVideoState();
+            const targetState = action === "on";
+            
+            if (currentState === targetState) {
+              addLines([
+                { type: "output", content: `Camera is already ${action}.` },
+                { type: "output", content: "" },
+              ]);
+            } else {
+              videoControlsRef.current.toggleVideo();
+              addLines([
+                { type: "success", content: `Camera turned ${action}.` },
+                { type: "output", content: "" },
+              ]);
+            }
+          } else {
+            addLines([
+              { type: "error", content: "Usage: camera on/off" },
+              { type: "output", content: "" },
+            ]);
+          }
+        }
         break;
 
       default:
@@ -298,26 +424,6 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
         }
         addLine({ type: "input", content: "password: " + "*".repeat(8) });
         handleLogin(awaitingInput.data.username!, trimmedInput);
-        setAwaitingInput({ type: null, data: {} });
-        break;
-
-      case "name":
-        if (!trimmedInput) {
-          addLine({ type: "error", content: "Name cannot be empty." });
-          return;
-        }
-        addLine({ type: "input", content: `name: ${trimmedInput}` });
-        const roomId = (awaitingInput.data as any).roomId;
-        addLines([
-          { type: "success", content: `Joining room ${roomId} as ${trimmedInput}...` },
-          { type: "output", content: "" },
-        ]);
-        onStateChange({
-          ...currentState,
-          roomId,
-          userName: trimmedInput,
-          isJoined: true,
-        });
         setAwaitingInput({ type: null, data: {} });
         break;
     }
@@ -372,7 +478,7 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
 
   return (
     <div
-      className="h-screen bg-black text-green-400 font-mono text-sm overflow-hidden flex flex-col"
+      className="h-full bg-black text-green-400 font-mono text-[0.625rem] sm:text-sm overflow-hidden flex flex-col"
       onClick={() => inputRef.current?.focus()}
     >
       <div className="flex-1 overflow-y-auto p-4 space-y-1">
@@ -389,7 +495,7 @@ export default function Terminal({ onStateChange, currentState }: TerminalProps)
             value={currentInput}
             onChange={(e) => setCurrentInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            className="flex-1 bg-transparent outline-none text-green-400 caret-green-400 font-mono"
+            className="flex-1 bg-transparent outline-none text-green-400 caret-green-400 font-mono ml-2 text-[0.625rem] sm:text-sm"
             autoFocus
             spellCheck={false}
             autoComplete="off"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Peer from "simple-peer";
 import { PeerConnection } from "@/types/webrtc";
 import { authService } from "@/services/authService";
@@ -61,7 +61,11 @@ const buildIceServers = async (token: string) => {
   return { iceServers };
 };
 
-export function useWebRTC(roomId: string, userName: string) {
+export function useWebRTC(
+  roomId: string, 
+  userName: string,
+  terminalLogRef?: React.MutableRefObject<((message: string, type?: "info" | "error" | "success") => void) | null>
+) {
   const [peers, setPeers] = useState<PeerConnection[]>([]);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [error, setError] = useState<string>("");
@@ -71,6 +75,13 @@ export function useWebRTC(roomId: string, userName: string) {
   const peersRef = useRef<PeerConnection[]>([]);
   const clientIdRef = useRef<string>(`client-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`);
   const iceServersConfigRef = useRef<{ iceServers: RTCIceServer[] } | null>(null);
+
+  // Helper function to log to terminal
+  const terminalLog = (message: string, type: "info" | "error" | "success" = "info") => {
+    if (terminalLogRef?.current) {
+      terminalLogRef.current(message, type);
+    }
+  };
 
   useEffect(() => {
     console.log('[useWebRTC] Hook called with:', { roomId, userName });
@@ -152,6 +163,7 @@ export function useWebRTC(roomId: string, userName: string) {
         ws.onopen = () => {
           console.log('[useWebRTC] WebSocket connected, client ID:', clientIdRef.current);
           console.log('[useWebRTC] Waiting for auth_required challenge from server...');
+          terminalLog(`[WS] Connected to room: ${roomId}`, "success");
         };
 
         // Handle WebSocket messages
@@ -165,6 +177,7 @@ export function useWebRTC(roomId: string, userName: string) {
                 console.log("[useWebRTC] Received auth challenge, sending token...");
                 console.log("[useWebRTC] Token to send:", token);
                 console.log("[useWebRTC] Token type:", typeof token);
+                terminalLog("[WS] <- Received: auth_required");
                 // Server is requesting authentication, send token
                 const authMessage = {
                   type: "auth_token",
@@ -172,11 +185,13 @@ export function useWebRTC(roomId: string, userName: string) {
                 };
                 console.log("[useWebRTC] Auth message being sent:", authMessage);
                 console.log("[useWebRTC] Auth message JSON:", JSON.stringify(authMessage));
+                terminalLog("[WS] -> Sending: auth_token");
                 sendMessage(authMessage);
                 break;
 
               case "auth_success":
                 console.log("[useWebRTC] Authentication successful, user:", message.user);
+                terminalLog(`[WS] <- Received: auth_success (user: ${message.user})`, "success");
                 setIsAuthenticated(true);
                 // After successful auth, the server has already connected us to the room
                 // We don't need to send join-room message as server handles this
@@ -184,16 +199,19 @@ export function useWebRTC(roomId: string, userName: string) {
 
               case "auth_failed":
                 console.error("[useWebRTC] Authentication failed:", message.message);
+                terminalLog(`[WS] <- Received: auth_failed (${message.message})`, "error");
                 setError(`Authentication failed: ${message.message}`);
                 authService.logout();
                 break;
 
               case "users-in-room":
+                terminalLog(`[WS] <- Received: users-in-room (${message.users?.length || 0} users)`);
                 handleUsersInRoom(message.users, stream);
                 break;
 
               case "users_in_room":
                 console.log("[useWebRTC] Users in room:", message.users);
+                terminalLog(`[WS] <- Received: users_in_room (${message.users?.length || 0} users)`);
                 // Create peers for all existing users (we are the initiator)
                 if (message.users && message.users.length > 0) {
                   handleUsersInRoom(message.users, stream);
@@ -202,6 +220,7 @@ export function useWebRTC(roomId: string, userName: string) {
 
               case "user_joined":
                 console.log("[useWebRTC] User joined:", message);
+                terminalLog(`[WS] <- Received: user_joined (${message.username || message.userName || 'user'})`);
                 // Don't create peer here - wait for them to send us an offer
                 // (They will be the initiator since they joined after us)
                 break;
@@ -210,23 +229,27 @@ export function useWebRTC(roomId: string, userName: string) {
                 console.log("[useWebRTC] Received offer:", message);
                 const fromId = message.from || message.client_id || `peer-${Date.now()}`;
                 const fromUser = message.username || message.userName || "Remote User";
+                terminalLog(`[WS] <- Received: offer from ${fromUser}`);
                 handleOffer(message.offer, fromId, fromUser, stream);
                 break;
 
               case "answer":
                 console.log("[useWebRTC] Received answer:", message);
                 const answerFromId = message.from || message.client_id;
+                terminalLog(`[WS] <- Received: answer from peer`);
                 handleAnswer(message.answer, answerFromId);
                 break;
 
               case "ice_candidate":
                 console.log("[useWebRTC] Received ICE candidate:", message);
                 const candidateFromId = message.from || message.client_id;
+                terminalLog(`[WS] <- Received: ice_candidate`);
                 handleIceCandidate(message.candidate, candidateFromId);
                 break;
 
               case "user_left":
                 console.log("[useWebRTC] User left:", message);
+                terminalLog(`[WS] <- Received: user_left`);
                 const leftClientId = message.client_id || message.clientId || message.username;
                 handleUserLeft(leftClientId);
                 break;
@@ -295,18 +318,21 @@ export function useWebRTC(roomId: string, userName: string) {
               console.log("[useWebRTC] Sending signal to", peerId, ":", signal.type);
               // Simple-Peer sends different types of signals
               if (signal.type === "offer") {
+                terminalLog(`[WS] -> Sending: offer to peer`);
                 sendMessage({
                   type: "offer",
                   offer: signal,
                   to: peerId,  // Target specific peer
                 });
               } else if (signal.type === "answer") {
+                terminalLog(`[WS] -> Sending: answer to peer`);
                 sendMessage({
                   type: "answer",
                   answer: signal,
                   to: peerId,
                 });
               } else if ("candidate" in signal) {
+                terminalLog(`[WS] -> Sending: ice_candidate`);
                 sendMessage({
                   type: "ice_candidate",
                   candidate: signal,
@@ -317,16 +343,19 @@ export function useWebRTC(roomId: string, userName: string) {
 
             peer.on("stream", (remoteStream) => {
               console.log("[useWebRTC] Received stream from:", peerId);
+              terminalLog(`[WebRTC] Connected: Receiving stream from peer`, "success");
               updatePeerStream(peerId, remoteStream);
             });
 
             peer.on("error", (err) => {
               console.error("Peer error for", peerId, ":", err);
+              terminalLog(`[WebRTC] Error: ${err.message}`, "error");
               setError(`Connection error: ${err.message}`);
             });
 
             peer.on("close", () => {
               console.log("[useWebRTC] Peer connection closed for:", peerId);
+              terminalLog(`[WebRTC] Peer disconnected`);
               handleUserLeft(peerId);
             });
 
@@ -355,16 +384,19 @@ export function useWebRTC(roomId: string, userName: string) {
             console.log("[useWebRTC] Sending signal:", signal);
             // Simple-Peer sends different types of signals
             if (signal.type === "offer") {
+              terminalLog(`[WS] -> Sending: offer to new user`);
               sendMessage({
                 type: "offer",
                 offer: signal,
               });
             } else if (signal.type === "answer") {
+              terminalLog(`[WS] -> Sending: answer to new user`);
               sendMessage({
                 type: "answer",
                 answer: signal,
               });
             } else if ("candidate" in signal) {
+              terminalLog(`[WS] -> Sending: ice_candidate`);
               sendMessage({
                 type: "ice_candidate",
                 candidate: signal,
@@ -419,12 +451,14 @@ export function useWebRTC(roomId: string, userName: string) {
           peer.on("signal", (signal) => {
             console.log("[useWebRTC] Sending answer signal to:", fromClientId);
             if (signal.type === "answer") {
+              terminalLog(`[WS] -> Sending: answer to peer`);
               sendMessage({
                 type: "answer",
                 answer: signal,
                 to: fromClientId,  // Send answer back to whoever sent the offer
               });
             } else if ("candidate" in signal) {
+              terminalLog(`[WS] -> Sending: ice_candidate`);
               sendMessage({
                 type: "ice_candidate",
                 candidate: signal,
