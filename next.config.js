@@ -6,10 +6,11 @@ const nextConfig = {
   
   // Base path for serving the app from a subdirectory
   // Set this to match your nginx location (e.g., '/web-rtc')
-  basePath: process.env.NEXT_PUBLIC_BASE_PATH || '',
+  // To serve from root, set to ''
+  basePath: '/web-rtc',
   
   // Asset prefix for CDN or subdirectory serving
-  assetPrefix: process.env.NEXT_PUBLIC_BASE_PATH || '',
+  assetPrefix: '/web-rtc',
 }
 
 module.exports = nextConfig
