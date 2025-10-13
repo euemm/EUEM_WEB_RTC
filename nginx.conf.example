@@ -1,0 +1,52 @@
+# Nginx configuration for serving Next.js app at /web-rtc/ subdirectory
+# Place this inside your server block
+
+# Serve the Next.js app from /web-rtc/ subdirectory
+location /web-rtc/ {
+    # Proxy pass to Next.js running on port 3030
+    proxy_pass http://localhost:3030/web-rtc/;
+    
+    # Required headers for Next.js
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection 'upgrade';
+    proxy_set_header Host $host;
+    proxy_cache_bypass $http_upgrade;
+    
+    # Forward original request info
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    
+    # Timeouts
+    proxy_connect_timeout 60s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 60s;
+}
+
+# Handle Next.js static files (_next/)
+location /web-rtc/_next/ {
+    proxy_pass http://localhost:3030/web-rtc/_next/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    
+    # Cache static assets
+    proxy_cache_valid 200 60m;
+    add_header Cache-Control "public, max-age=3600, immutable";
+}
+
+# Optional: If you have WebSocket connections
+# Uncomment this if your app uses WebSockets
+# location /web-rtc/ws/ {
+#     proxy_pass http://localhost:3030/web-rtc/ws/;
+#     proxy_http_version 1.1;
+#     proxy_set_header Upgrade $http_upgrade;
+#     proxy_set_header Connection "upgrade";
+#     proxy_set_header Host $host;
+#     proxy_set_header X-Real-IP $remote_addr;
+#     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#     proxy_read_timeout 86400;
+# }
+

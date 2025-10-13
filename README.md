@@ -18,7 +18,11 @@ A modern WebRTC video conferencing client built with Next.js, TypeScript, and Ta
 12. [Security](#security)
 13. [Troubleshooting](#troubleshooting)
 14. [Implementation Details](#implementation-details)
-15. [License](#license)
+15. [Production Deployment](#production-deployment)
+    - [PM2 Process Manager](#pm2-process-manager)
+    - [Nginx Reverse Proxy](#nginx-reverse-proxy)
+16. [Browser Support](#browser-support)
+17. [License](#license)
 
 ---
 
@@ -1098,6 +1102,441 @@ Complete connection flow:
 10. **Exchange offers/answers** → Via WebSocket signaling
 11. **Exchange ICE candidates** → Via WebSocket signaling
 12. **Connection established** → Media flows (direct or via TURN)
+
+---
+
+## Production Deployment
+
+### PM2 Process Manager
+
+PM2 is a production process manager for Node.js applications with built-in load balancing, monitoring, and auto-restart capabilities.
+
+#### Prerequisites
+
+PM2 should be installed globally:
+```bash
+npm install -g pm2
+```
+
+#### Quick Start
+
+**1. Start the Application:**
+```bash
+npm run pm2:start
+```
+This will:
+- Build the production version (`npm run build`)
+- Start the app with PM2 using the ecosystem config
+- Run on port 3030 by default
+
+**2. View Application Status:**
+```bash
+pm2 status
+# or
+pm2 list
+```
+
+**3. View Logs:**
+```bash
+npm run pm2:logs
+# or
+pm2 logs euem-webrtc
+```
+
+**4. Monitor Application:**
+```bash
+npm run pm2:monit
+# or
+pm2 monit
+```
+
+#### Available PM2 Commands
+
+**Start/Stop:**
+```bash
+npm run pm2:start    # Build and start the app
+npm run pm2:stop     # Stop the app
+npm run pm2:restart  # Restart the app (with downtime)
+npm run pm2:reload   # Reload the app (zero downtime)
+npm run pm2:delete   # Stop and remove from PM2
+```
+
+**Monitoring:**
+```bash
+npm run pm2:logs     # View real-time logs
+npm run pm2:monit    # Interactive monitoring dashboard
+```
+
+**Direct PM2 Commands:**
+```bash
+pm2 status                       # Show all apps
+pm2 logs euem-webrtc            # View logs
+pm2 logs euem-webrtc --lines 100  # Last 100 lines
+pm2 flush euem-webrtc           # Clear logs
+pm2 describe euem-webrtc        # Detailed app info
+pm2 restart euem-webrtc         # Restart app
+pm2 stop euem-webrtc            # Stop app
+pm2 delete euem-webrtc          # Remove app
+```
+
+#### PM2 Configuration
+
+The PM2 configuration is in `ecosystem.config.js`:
+
+```javascript
+{
+  name: 'euem-webrtc',           // App name
+  instances: 1,                   // Number of instances
+  exec_mode: 'cluster',          // Cluster mode for load balancing
+  max_memory_restart: '1G',      // Auto-restart if memory exceeds 1GB
+  autorestart: true,             // Auto-restart on crash
+  watch: false,                  // Don't watch file changes in production
+  env: {
+    NODE_ENV: 'production',
+    PORT: 3030,
+    NEXT_PUBLIC_BASE_PATH: '/web-rtc',
+  }
+}
+```
+
+**Changing the Port:**
+
+Edit `ecosystem.config.js`:
+```javascript
+env: {
+  NODE_ENV: 'production',
+  PORT: 3001,  // Change this
+}
+```
+
+Then restart:
+```bash
+npm run pm2:restart
+```
+
+**Running Multiple Instances:**
+
+For load balancing, edit `ecosystem.config.js`:
+```javascript
+instances: 'max',  // Use all CPU cores
+// or
+instances: 2,      // Run 2 instances
+```
+
+#### Auto-start on System Boot
+
+**1. Save PM2 Process List:**
+```bash
+pm2 save
+```
+
+**2. Generate Startup Script:**
+```bash
+pm2 startup
+```
+
+This will output a command to run with sudo. Execute that command, then:
+```bash
+pm2 save
+```
+
+Now your app will auto-start when the system reboots.
+
+#### PM2 Logs
+
+Logs are stored in `./logs/`:
+- `pm2-error.log` - Error logs
+- `pm2-out.log` - Standard output logs
+- `pm2-combined.log` - Combined logs
+
+View logs in real-time:
+```bash
+tail -f logs/pm2-combined.log
+```
+
+#### PM2 vs npm start
+
+**npm start:**
+- Simple, single process
+- No auto-restart on crash
+- No log management
+- No monitoring
+- Stops when terminal closes
+
+**PM2:**
+- Process manager with auto-restart
+- Cluster mode for load balancing
+- Built-in log management
+- Monitoring dashboard
+- Runs as daemon (background)
+- Auto-start on system boot
+- Zero-downtime reloads
+
+### Nginx Reverse Proxy
+
+This application is configured to work behind nginx at the `/web-rtc/` subdirectory.
+
+#### Configuration Applied
+
+The app is configured to work with the base path `/web-rtc`:
+
+1. **next.config.js**: Added `basePath` and `assetPrefix`
+2. **ecosystem.config.js**: Added `NEXT_PUBLIC_BASE_PATH` environment variable
+3. Port configured: `3030`
+
+#### Deployment Steps
+
+**1. Build the Application:**
+
+```bash
+npm run build
+```
+
+This will build the app with the `/web-rtc` base path configured.
+
+**2. Start with PM2:**
+
+```bash
+npm run pm2:start
+```
+
+Or if already running:
+
+```bash
+npm run pm2:restart
+```
+
+The app will now be available at `http://localhost:3030/web-rtc/`
+
+**3. Configure Nginx:**
+
+Add the following to your nginx server block:
+
+```nginx
+# Serve the Next.js app from /web-rtc/ subdirectory
+location /web-rtc/ {
+    proxy_pass http://localhost:3030/web-rtc/;
+    
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection 'upgrade';
+    proxy_set_header Host $host;
+    proxy_cache_bypass $http_upgrade;
+    
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+
+# Handle Next.js static files
+location /web-rtc/_next/ {
+    proxy_pass http://localhost:3030/web-rtc/_next/;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    add_header Cache-Control "public, max-age=3600, immutable";
+}
+```
+
+See `nginx.conf.example` for the complete configuration.
+
+**4. Test Nginx Configuration:**
+
+```bash
+sudo nginx -t
+```
+
+**5. Reload Nginx:**
+
+```bash
+sudo nginx -s reload
+# or
+sudo systemctl reload nginx
+```
+
+#### Access Your App
+
+After deployment, your app will be available at:
+
+```
+http://your-domain.com/web-rtc/
+```
+
+#### Changing the Base Path
+
+If you need to use a different subdirectory (not `/web-rtc`):
+
+**1. Update ecosystem.config.js:**
+
+```javascript
+env: {
+  NEXT_PUBLIC_BASE_PATH: '/your-path',  // Change this
+}
+```
+
+**2. Update nginx configuration:**
+
+```nginx
+location /your-path/ {
+    proxy_pass http://localhost:3030/your-path/;
+    ...
+}
+```
+
+**3. Rebuild and restart:**
+
+```bash
+npm run build
+npm run pm2:restart
+sudo nginx -s reload
+```
+
+#### Development Mode with Base Path
+
+For local development with the base path:
+
+```bash
+NEXT_PUBLIC_BASE_PATH=/web-rtc npm run dev
+```
+
+Then access at: `http://localhost:3000/web-rtc/`
+
+#### Nginx Troubleshooting
+
+**Static files (CSS/JS) not loading:**
+
+Problem: Console shows 404 errors for `/_next/static/...` files
+
+Solution:
+1. Ensure nginx has the `/_next/` location block
+2. Verify `assetPrefix` is set in `next.config.js`
+3. Clear browser cache
+
+**Pages return 404:**
+
+Problem: Routes like `/web-rtc/page` return 404
+
+Solution:
+1. Ensure `basePath` matches in both `next.config.js` and nginx
+2. Make sure nginx `proxy_pass` includes the trailing slash and base path
+3. Restart both Next.js and nginx after config changes
+
+**Home page works but navigation doesn't:**
+
+Problem: Initial page loads but clicking links breaks
+
+Solution:
+- This usually means `basePath` is set but nginx isn't configured properly
+- Ensure nginx `location` and `proxy_pass` both include `/web-rtc/`
+
+**Blank page or loading forever:**
+
+Problem: Page loads but shows nothing
+
+Solution:
+1. Check browser console for errors
+2. Verify environment variable is set: `echo $NEXT_PUBLIC_BASE_PATH`
+3. Rebuild: `npm run build && npm run pm2:restart`
+
+**Quick Debug Checklist:**
+
+```bash
+# 1. Check if Next.js is running
+curl http://localhost:3030/web-rtc/
+
+# 2. Check nginx configuration
+sudo nginx -t
+
+# 3. Check PM2 logs
+npm run pm2:logs
+
+# 4. Check nginx access logs
+sudo tail -f /var/log/nginx/access.log
+
+# 5. Check nginx error logs
+sudo tail -f /var/log/nginx/error.log
+
+# 6. Verify environment variable
+pm2 describe euem-webrtc | grep NEXT_PUBLIC_BASE_PATH
+```
+
+#### Complete Nginx Server Block Example
+
+```nginx
+server {
+    listen 80;
+    server_name your-domain.com;
+
+    # Your app at subdirectory
+    location /web-rtc/ {
+        proxy_pass http://localhost:3030/web-rtc/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_cache_bypass $http_upgrade;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # Next.js static files
+    location /web-rtc/_next/ {
+        proxy_pass http://localhost:3030/web-rtc/_next/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        add_header Cache-Control "public, max-age=3600, immutable";
+    }
+
+    # Optional: Other apps or static sites
+    location / {
+        root /var/www/html;
+        index index.html;
+    }
+}
+```
+
+#### Disabling Base Path (Serve from Root)
+
+If you want to serve from root (`/`) instead of `/web-rtc/`:
+
+**1. Update ecosystem.config.js:**
+
+Remove or set to empty:
+```javascript
+env: {
+  NEXT_PUBLIC_BASE_PATH: '',  // Empty for root
+}
+```
+
+**2. Update nginx:**
+
+```nginx
+location / {
+    proxy_pass http://localhost:3030/;
+    ...
+}
+```
+
+**3. Rebuild:**
+
+```bash
+npm run build
+npm run pm2:restart
+```
+
+#### Production Deployment Checklist
+
+- [ ] Built with `npm run build`
+- [ ] PM2 started with `npm run pm2:start`
+- [ ] Nginx configured with `/web-rtc/` location
+- [ ] Nginx configuration tested: `sudo nginx -t`
+- [ ] Nginx reloaded: `sudo nginx -s reload`
+- [ ] App accessible at `http://your-domain.com/web-rtc/`
+- [ ] Static assets loading (check browser console)
+- [ ] Navigation between pages works
+- [ ] PM2 auto-start configured: `pm2 startup && pm2 save`
+- [ ] Logs directory exists: `mkdir -p logs`
+- [ ] Environment variables configured in `ecosystem.config.js`
 
 ---
 
